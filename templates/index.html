@@ -1,0 +1,262 @@
+{% extends "base.html" %}
+
+{% block content %}
+<div class="min-h-[calc(100vh-65px)] flex items-center justify-center px-4 py-10 bg-slate-950/45">
+    <div class="w-full max-w-md bg-white rounded-2xl shadow-2xl border border-slate-200/80 p-8">
+        <div class="mb-6">
+            <span class="inline-block text-xs font-semibold uppercase tracking-wider px-2.5 py-1 rounded-full bg-blue-50 text-blue-700 mb-3">
+                Multi-Factor Authentication
+            </span>
+            <h1 class="text-2xl font-bold text-slate-900">Sign in to your account</h1>
+        </div>
+
+        <div id="status-banner" class="hidden mb-4 rounded-lg border px-4 py-2.5 text-xs"></div>
+
+        {% if registered %}
+        <div class="mb-4 rounded-lg bg-emerald-50 border border-emerald-200 px-4 py-3 text-sm text-emerald-800">
+            Account created! Sign in and get your QR code.
+        </div>
+        {% endif %}
+
+        {% if error %}
+        <div class="mb-4 rounded-lg bg-red-50 border border-red-200 px-4 py-3 text-sm text-red-700">
+            {{ error }}
+        </div>
+        {% endif %}
+
+        <!-- Блок QR-кода, активный 2 минуты; после истечения скрывается и очищается -->
+        <div id="totp-setup-box" class="hidden mb-4 rounded-xl border border-blue-200 bg-blue-50/50 p-4 text-xs space-y-2.5">
+            <div class="flex items-center justify-between">
+                <span class="font-semibold text-slate-800">Google Authenticator QR</span>
+                <span id="qr-countdown" class="font-mono font-bold text-blue-700">02:00</span>
+            </div>
+            <p class="text-slate-600">
+                Scan this QR code in Google Authenticator before the timer expires, then enter the 6-digit code.
+            </p>
+            <div class="flex justify-center py-1">
+                <img id="totp-qr-img" src="" alt="Google Authenticator QR Code" class="w-36 h-36 rounded-lg border border-slate-200 bg-white p-1.5">
+            </div>
+            <div class="rounded-lg bg-white border border-slate-200 px-3 py-2 font-mono text-[11px] text-slate-800 break-all select-all">
+                Key: <span id="totp-secret-text"></span>
+            </div>
+        </div>
+
+        <form id="login-form" method="POST" action="/login" class="space-y-4">
+            <div>
+                <label class="block text-sm font-medium text-slate-700 mb-1">Email</label>
+                <input
+                    id="email-input"
+                    type="email"
+                    name="email"
+                    value="{{ email or '' }}"
+                    required
+                    placeholder="user@example.com"
+                    class="w-full rounded-lg border border-slate-300 px-3.5 py-2.5 text-sm text-slate-900 placeholder-slate-400 focus:border-blue-600 focus:ring-2 focus:ring-blue-600/20 outline-none transition"
+                >
+            </div>
+
+            <div>
+                <label class="block text-sm font-medium text-slate-700 mb-1">Password</label>
+                <div class="relative flex items-center">
+                    <input
+                        id="password-input"
+                        type="password"
+                        name="password"
+                        required
+                        placeholder="••••••••"
+                        class="w-full rounded-lg border border-slate-300 pl-3.5 pr-11 py-2.5 text-sm text-slate-900 placeholder-slate-400 focus:border-blue-600 focus:ring-2 focus:ring-blue-600/20 outline-none transition"
+                    >
+                    <button
+                        type="button"
+                        id="toggle-password-btn"
+                        title="Show / hide password"
+                        aria-label="Show or hide password"
+                        class="absolute right-2.5 p-1.5 rounded-md text-slate-500 hover:text-blue-600 hover:bg-slate-100 transition cursor-pointer"
+                    >
+                        <svg id="eye-open" xmlns="http://www.w3.org/2000/svg" class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                            <path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"></path>
+                            <circle cx="12" cy="12" r="3"></circle>
+                        </svg>
+                        <svg id="eye-closed" xmlns="http://www.w3.org/2000/svg" class="w-4 h-4 hidden" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                            <path d="M9.88 9.88a3 3 0 1 0 4.24 4.24"></path>
+                            <path d="M10.73 5.08A10.43 10.43 0 0 1 12 5c7 0 10 7 10 7a13.16 13.16 0 0 1-1.67 2.68"></path>
+                            <path d="M6.61 6.61A13.526 13.526 0 0 0 2 12s3 7 10 7a9.74 9.74 0 0 0 5.39-1.61"></path>
+                            <line x1="2" x2="22" y1="2" y2="22"></line>
+                        </svg>
+                    </button>
+                </div>
+            </div>
+
+            <div class="pt-1 flex gap-2">
+                <button
+                    type="button"
+                    id="setup-totp-btn"
+                    class="flex-1 rounded-lg border border-blue-200 bg-blue-50/80 hover:bg-blue-100 text-blue-700 px-3.5 py-2.5 text-sm font-medium transition cursor-pointer"
+                >
+                    Get QR Code
+                </button>
+                <button
+                    type="button"
+                    id="toggle-otp-btn"
+                    class="rounded-lg border border-slate-200 hover:bg-slate-50 text-slate-700 px-3.5 py-2.5 text-sm font-medium transition cursor-pointer"
+                >
+                    <span id="otp-btn-label">{{ "Hide" if show_otp else "Code Field" }}</span>
+                </button>
+            </div>
+
+            <div id="otp-section" class="{% if not show_otp %}hidden{% endif %} pt-1 space-y-1.5">
+                <div class="flex items-center justify-between">
+                    <label class="block text-sm font-medium text-slate-700">6-Digit Authenticator Code</label>
+                    <span class="text-xs text-slate-400">Google Authenticator</span>
+                </div>
+                <input
+                    id="otp-input"
+                    type="text"
+                    name="otp_code"
+                    inputmode="numeric"
+                    pattern="[0-9]{6}"
+                    maxlength="6"
+                    placeholder="123456"
+                    class="w-full rounded-lg border border-slate-300 px-3.5 py-2.5 text-sm tracking-[0.35em] font-mono text-slate-900 placeholder-slate-400 focus:border-blue-600 focus:ring-2 focus:ring-blue-600/20 outline-none transition"
+                >
+            </div>
+
+            <button
+                type="submit"
+                class="w-full mt-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-semibold py-2.5 text-sm shadow-sm transition cursor-pointer"
+            >
+                Verify &amp; Continue
+            </button>
+        </form>
+
+        <p class="mt-5 text-center text-sm text-slate-600">
+            Don't have an account?
+            <a href="/register" class="font-medium text-blue-600 hover:text-blue-700 hover:underline">Create one</a>
+        </p>
+    </div>
+</div>
+
+<script>
+    const emailInput = document.getElementById("email-input");
+    const passwordInput = document.getElementById("password-input");
+    const togglePasswordBtn = document.getElementById("toggle-password-btn");
+    const eyeOpen = document.getElementById("eye-open");
+    const eyeClosed = document.getElementById("eye-closed");
+    const toggleOtpBtn = document.getElementById("toggle-otp-btn");
+    const otpSection = document.getElementById("otp-section");
+    const otpInput = document.getElementById("otp-input");
+    const otpBtnLabel = document.getElementById("otp-btn-label");
+    const setupTotpBtn = document.getElementById("setup-totp-btn");
+    const totpSetupBox = document.getElementById("totp-setup-box");
+    const totpQrImg = document.getElementById("totp-qr-img");
+    const totpSecretText = document.getElementById("totp-secret-text");
+    const qrCountdown = document.getElementById("qr-countdown");
+    const statusBanner = document.getElementById("status-banner");
+
+    let qrTimerInterval = null;
+
+    function showStatus(text, isError = false) {
+        statusBanner.textContent = text;
+        statusBanner.classList.remove(
+            "hidden",
+            "bg-red-50", "border-red-200", "text-red-700",
+            "bg-emerald-50", "border-emerald-200", "text-emerald-800"
+        );
+        if (isError) {
+            statusBanner.classList.add("bg-red-50", "border-red-200", "text-red-700");
+        } else {
+            statusBanner.classList.add("bg-emerald-50", "border-emerald-200", "text-emerald-800");
+        }
+    }
+
+    function setOtpVisibility(isVisible, focusInput = false) {
+        otpSection.classList.toggle("hidden", !isVisible);
+        otpBtnLabel.textContent = isVisible ? "Hide" : "Code Field";
+        if (isVisible && focusInput) {
+            otpInput.focus();
+        }
+    }
+
+    function clearQrAndHistory() {
+        clearInterval(qrTimerInterval);
+        totpQrImg.removeAttribute("src");
+        totpSecretText.textContent = "";
+        otpInput.value = "";
+        totpSetupBox.classList.add("hidden");
+        qrCountdown.textContent = "00:00";
+    }
+
+    function startQrCountdown(seconds) {
+        clearInterval(qrTimerInterval);
+        let remaining = seconds;
+
+        const tick = () => {
+            const mins = Math.floor(remaining / 60);
+            const secs = remaining % 60;
+            qrCountdown.textContent = `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
+
+            if (remaining <= 0) {
+                clearQrAndHistory();
+                showStatus("QR code expired and was cleared. Click Get QR Code to scan a new one.", true);
+                return;
+            }
+            remaining -= 1;
+        };
+
+        tick();
+        qrTimerInterval = setInterval(tick, 1000);
+    }
+
+    togglePasswordBtn.addEventListener("click", () => {
+        const isHidden = passwordInput.type === "password";
+        passwordInput.type = isHidden ? "text" : "password";
+        eyeOpen.classList.toggle("hidden", isHidden);
+        eyeClosed.classList.toggle("hidden", !isHidden);
+        togglePasswordBtn.classList.toggle("text-blue-600", isHidden);
+    });
+
+    toggleOtpBtn.addEventListener("click", () => {
+        const willShow = otpSection.classList.contains("hidden");
+        setOtpVisibility(willShow, willShow);
+    });
+
+    setupTotpBtn.addEventListener("click", async () => {
+        const email = emailInput.value.trim();
+        if (!email || !email.includes("@")) {
+            showStatus("Enter a valid email (e.g. user@example.com) first.", true);
+            emailInput.focus();
+            return;
+        }
+
+        clearQrAndHistory();
+        setupTotpBtn.disabled = true;
+        setupTotpBtn.textContent = "Generating...";
+
+        try {
+            const resp = await fetch("/enroll-totp", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ email }),
+            });
+            const data = await resp.json();
+
+            if (!resp.ok || !data.ok) {
+                showStatus(data.error || "Failed to generate QR code.", true);
+                return;
+            }
+
+            totpSecretText.textContent = data.secret;
+            totpQrImg.src = `${data.qr_url}&t=${Date.now()}`;
+            totpSetupBox.classList.remove("hidden");
+            setOtpVisibility(true, true);
+            startQrCountdown(data.expires_in || 120);
+            showStatus("QR code generated. Scan it in Google Authenticator and enter the 6-digit code.");
+        } catch (err) {
+            showStatus("Network error while requesting QR setup.", true);
+        } finally {
+            setupTotpBtn.disabled = false;
+            setupTotpBtn.textContent = "Get QR Code";
+        }
+    });
+</script>
+{% endblock %}

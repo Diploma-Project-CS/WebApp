@@ -1,0 +1,7 @@
+body {
+  background-image: url('background.png');
+  background-size: cover;     /* Equivalent to Tailwind's 'bg-cover' */
+  background-position: center; /* Equivalent to Tailwind's 'bg-center' */
+  background-repeat: no-repeat;
+  min-height: 100vh;
+}

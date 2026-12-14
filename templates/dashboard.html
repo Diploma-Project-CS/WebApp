@@ -1,0 +1,186 @@
+{% extends "base.html" %}
+
+{% block content %}
+<div class="min-h-[calc(100vh-65px)] bg-slate-100/90 py-8 px-4">
+    <div class="max-w-6xl mx-auto space-y-8">
+        <!-- Header -->
+        <div class="flex flex-wrap items-center justify-between gap-4">
+            <div>
+                <h1 class="text-3xl font-bold text-slate-900">Security Dashboard</h1>
+                <p class="text-slate-600 mt-1">
+                    Signed in as <span class="font-semibold text-slate-900">{{ username or "user@example.com" }}</span>
+                    <span class="ml-2 inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-slate-200 text-slate-800">
+                        Role: {{ role or "user" }}
+                    </span>
+                </p>
+            </div>
+
+            <div class="flex items-center gap-3">
+                <a
+                    href="/logout"
+                    class="rounded-lg bg-red-600 hover:bg-red-700 text-white text-sm font-medium px-4 py-2.5 transition"
+                >
+                    Logout
+                </a>
+            </div>
+        </div>
+
+        <!-- Status Cards -->
+        <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
+            <div class="bg-white p-6 rounded-xl shadow-sm border border-slate-200">
+                <h3 class="text-sm font-medium text-slate-500">MFA Verification Status</h3>
+                <p class="text-xl font-bold text-emerald-600 mt-2">
+                    {{ mfa_status or "Verified (2-Min QR TOTP)" }}
+                </p>
+                <p class="text-xs text-slate-500 mt-2">
+                    MFA Enrolled in DB: <span class="font-semibold text-slate-700">{{ "Yes" if mfa_enabled else "No" }}</span>
+                </p>
+            </div>
+
+            <div class="bg-white p-6 rounded-xl shadow-sm border border-slate-200">
+                <h3 class="text-sm font-medium text-slate-500">Session &amp; QR Policy</h3>
+                <p class="text-xl font-bold text-slate-900 mt-2">
+                    QR TTL: {{ qr_ttl_seconds or 120 }}s
+                </p>
+                <p class="text-xs text-slate-500 mt-2">
+                    Session Cookie Lifetime: <span class="font-semibold text-slate-700">{{ session_ttl_minutes or 60 }} min</span>
+                </p>
+            </div>
+
+            <div class="bg-white p-6 rounded-xl shadow-sm border border-slate-200">
+                <h3 class="text-sm font-medium text-slate-500">Logged Events Shown</h3>
+                <p id="total-events-count" class="text-2xl font-bold text-slate-900 mt-2">
+                    {{ total_events_count if total_events_count is defined else (audit_logs|length if audit_logs else 0) }}
+                </p>
+                <p class="text-xs text-slate-500 mt-2">
+                    Backed by <span class="font-mono text-slate-700">secure_dms.db</span> (<span class="font-mono">audit_logs</span>)
+                </p>
+            </div>
+        </div>
+
+        <!-- Policy Details -->
+        <div class="bg-white p-6 rounded-xl shadow-sm border border-slate-200">
+            <h2 class="text-lg font-semibold text-slate-900 mb-2">Authentication Policy &amp; Controls</h2>
+            <ul class="list-disc list-inside text-sm text-slate-600 space-y-1.5">
+                <li>Password verified against salted PBKDF2-HMAC-SHA256 hash stored in SQLite.</li>
+                <li>Each login requires generating a fresh QR code valid for {{ qr_ttl_seconds or 120 }} seconds and scanning it in Google Authenticator.</li>
+                <li>Session integrity is protected via HMAC-SHA256 signed cookies with <span class="font-mono text-slate-800">HttpOnly</span> and <span class="font-mono text-slate-800">SameSite=Lax</span>.</li>
+            </ul>
+        </div>
+
+        <!-- Audit Log Table -->
+        <div class="bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden">
+            <div class="px-6 py-4 border-b border-slate-200 flex items-center justify-between">
+                <h2 class="text-lg font-semibold text-slate-900">Recent Security Audit Events</h2>
+                <span id="live-events-badge" class="text-xs text-emerald-700 font-medium">Live sync (3s)</span>
+            </div>
+
+            <div class="overflow-x-auto">
+                <table class="w-full text-left border-collapse text-sm">
+                    <thead>
+                        <tr class="bg-slate-50 border-b border-slate-200 text-xs uppercase tracking-wider text-slate-500">
+                            <th class="py-3 px-6">Event</th>
+                            <th class="py-3 px-6">IP Address</th>
+                            <th class="py-3 px-6">Timestamp</th>
+                        </tr>
+                    </thead>
+                    <tbody id="audit-logs-tbody" class="divide-y divide-slate-100">
+                        {% if audit_logs %}
+                            {% for row in audit_logs %}
+                            <tr class="hover:bg-slate-50/70">
+                                <td class="py-3 px-6 font-mono text-xs font-semibold
+                                    {% if 'SUCCESS' in row['event'] %}text-emerald-700
+                                    {% elif 'FAILED' in row['event'] %}text-red-700
+                                    {% else %}text-slate-800{% endif %}">
+                                    {{ row["event"] }}
+                                </td>
+                                <td class="py-3 px-6 font-mono text-xs text-slate-600">
+                                    {{ row["ip_address"] or "unknown" }}
+                                </td>
+                                <td class="py-3 px-6 text-xs text-slate-500">
+                                    {{ row["created_at"] }}
+                                </td>
+                            </tr>
+                            {% endfor %}
+                        {% else %}
+                            <tr>
+                                <td colspan="3" class="py-6 px-6 text-center text-sm text-slate-500">
+                                    No audit events recorded yet.
+                                </td>
+                            </tr>
+                        {% endif %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+    const totalEventsEl = document.getElementById("total-events-count");
+    const tbodyEl = document.getElementById("audit-logs-tbody");
+
+    function escapeHtml(value) {
+        return String(value ?? "")
+            .replace(/&/g, "&amp;")
+            .replace(/</g, "&lt;")
+            .replace(/>/g, "&gt;")
+            .replace(/"/g, "&quot;");
+    }
+
+    function eventColorClass(eventName) {
+        if (eventName.includes("SUCCESS")) return "text-emerald-700";
+        if (eventName.includes("FAILED")) return "text-red-700";
+        return "text-slate-800";
+    }
+
+    function renderAuditRows(events) {
+        if (!Array.isArray(events) || events.length === 0) {
+            tbodyEl.innerHTML = `
+                <tr>
+                    <td colspan="3" class="py-6 px-6 text-center text-sm text-slate-500">
+                        No audit events recorded yet.
+                    </td>
+                </tr>
+            `;
+            return;
+        }
+
+        tbodyEl.innerHTML = events.map((row) => {
+            const ev = String(row.event || "");
+            const ip = String(row.ip_address || "unknown");
+            const ts = String(row.created_at || "");
+            return `
+                <tr class="hover:bg-slate-50/70">
+                    <td class="py-3 px-6 font-mono text-xs font-semibold ${eventColorClass(ev)}">${escapeHtml(ev)}</td>
+                    <td class="py-3 px-6 font-mono text-xs text-slate-600">${escapeHtml(ip)}</td>
+                    <td class="py-3 px-6 text-xs text-slate-500">${escapeHtml(ts)}</td>
+                </tr>
+            `;
+        }).join("");
+    }
+
+    async function refreshAuditEvents() {
+        try {
+            const resp = await fetch("/dashboard/events", { cache: "no-store" });
+            if (resp.status === 401) {
+                window.location.href = "/login";
+                return;
+            }
+            if (!resp.ok) return;
+            const data = await resp.json();
+            if (typeof data.total_count === "number" && totalEventsEl) {
+                totalEventsEl.textContent = String(data.total_count);
+            }
+            renderAuditRows(data.events || []);
+        } catch (_) {
+            // Игнорируем кратковременные сетевые сбои при опросе
+        }
+    }
+
+    setInterval(refreshAuditEvents, 3000);
+    document.addEventListener("visibilitychange", () => {
+        if (!document.hidden) refreshAuditEvents();
+    });
+</script>
+{% endblock %}
